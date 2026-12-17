@@ -744,6 +744,9 @@ class OrderController extends Controller
 
     public function order_create(){
         $cartinfo  = Cart::instance('pos_shopping')->destroy();
+        Session::forget('pos_shipping');
+        Session::forget('pos_discount');
+        Session::forget('product_discount');
         $products = Product::select('id','name','new_price','product_code')->where(['status'=>1])->get();
         $cartinfo  = Cart::instance('pos_shopping')->content();
         $shippingcharge = ShippingCharge::where('status',1)->get();
@@ -770,7 +773,11 @@ class OrderController extends Controller
         $subtotal = Cart::instance('pos_shopping')->subtotal();
         $subtotal = str_replace(',','',$subtotal);
         $subtotal = str_replace('.00', '',$subtotal);
-        $discount = Session::get('pos_discount')+Session::get('product_discount');
+        $cartProductDiscount = 0;
+        foreach (Cart::instance('pos_shopping')->content() as $cartItem) {
+            $cartProductDiscount += ((float) ($cartItem->options->product_discount ?? 0)) * (int) $cartItem->qty;
+        }
+        $discount = (float) Session::get('pos_discount', 0) + $cartProductDiscount;
         $shippingfee  = ShippingCharge::find($request->area);
 
         $exits_customer = Customer::where('phone',$request->phone)->select('phone','id')->first();
@@ -883,45 +890,114 @@ class OrderController extends Controller
         Toastr::success('Thanks, Your order placed successfully', 'Success!');
         return redirect('admin/order/all');
     }
-    public function cart_add(Request $request){
-        $product = Product::select('id','name','stock','new_price','old_price','purchase_price','slug')->where(['id' => $request->id])->first();
-        $qty = (int) ($request->qty ?? $request->quantity ?? 1);
-        if ($qty < 1) $qty = 1;
+    private function resolveVariantPrice($product, $colorName = '', $sizeName = '')
+    {
+        $price = (float) $product->new_price;
 
-        $price = $product->new_price;
-        if ($request->product_size) {
-            $size = \App\Models\Size::where('sizeName', $request->product_size)->first();
+        if ($sizeName !== '') {
+            $size = \App\Models\Size::where('sizeName', $sizeName)->first();
             if ($size) {
-                $proSize = \App\Models\Productsize::where('product_id', $product->id)->where('size_id', $size->id)->first();
+                $proSize = \App\Models\Productsize::where('product_id', $product->id)
+                    ->where('size_id', $size->id)
+                    ->first();
                 if ($proSize && $proSize->price > 0) {
-                    $price = $proSize->price;
-                }
-            }
-        } elseif ($request->product_color) {
-            $color = \App\Models\Color::where('colorName', $request->product_color)->first();
-            if ($color) {
-                $proColor = \App\Models\Productcolor::where('product_id', $product->id)->where('color_id', $color->id)->first();
-                if ($proColor && $proColor->price > 0) {
-                    $price = $proColor->price;
+                    return (float) $proSize->price;
                 }
             }
         }
 
-        $cartinfo = Cart::instance('pos_shopping')->add([
-            'id' => $product->id,
-            'name' => $product->name,
-            'qty' => $qty,
-            'price' => $price,
-            'options' => [
-                'slug' => $product->slug,
-                'image' => $product->image ? $product->image->image : '',
-                'old_price' => $product->old_price,
-                'purchase_price' => $product->purchase_price,
-                'product_discount' => 0,
-                'product_size' => $request->product_size ?? '',
+        if ($colorName !== '') {
+            $color = \App\Models\Color::where('colorName', $colorName)->first();
+            if ($color) {
+                $proColor = \App\Models\Productcolor::where('product_id', $product->id)
+                    ->where('color_id', $color->id)
+                    ->first();
+                if ($proColor && $proColor->price > 0) {
+                    return (float) $proColor->price;
+                }
+            }
+        }
+
+        return $price;
+    }
+
+    public function cart_add(Request $request){
+        $product = Product::with('image')
+            ->select('id','name','stock','new_price','old_price','purchase_price','slug')
+            ->where(['id' => $request->id])
+            ->first();
+
+        if (!$product) {
+            return response()->json(['error' => 'Product not found'], 404);
+        }
+
+        $items = $request->input('items');
+        if (!is_array($items) || empty($items)) {
+            $items = [[
                 'product_color' => $request->product_color ?? '',
-            ],
-        ]);
+                'product_size' => $request->product_size ?? '',
+                'qty' => $request->qty ?? $request->quantity ?? 1,
+                'product_discount' => $request->product_discount ?? 0,
+            ]];
+        }
+
+        $added = [];
+        foreach ($items as $item) {
+            $qty = max(1, (int) ($item['qty'] ?? 1));
+            $colorName = trim((string) ($item['product_color'] ?? ''));
+            $sizeName  = trim((string) ($item['product_size'] ?? ''));
+            $price     = $this->resolveVariantPrice($product, $colorName, $sizeName);
+            $discount  = max(0, (float) ($item['product_discount'] ?? 0));
+            if ($discount > $price) {
+                $discount = $price;
+            }
+            $discount = round($discount, 2);
+
+            $existing = Cart::instance('pos_shopping')->content()->first(function ($row) use ($product, $colorName, $sizeName) {
+                return (int) $row->id === (int) $product->id
+                    && (string) ($row->options->product_color ?? '') === $colorName
+                    && (string) ($row->options->product_size ?? '') === $sizeName;
+            });
+
+            if ($existing) {
+                $added[] = Cart::instance('pos_shopping')->update($existing->rowId, [
+                    'qty' => (int) $existing->qty + $qty,
+                    'options' => [
+                        'slug' => $existing->options->slug ?? $product->slug,
+                        'image' => $existing->options->image ?? ($product->image ? $product->image->image : ''),
+                        'old_price' => $existing->options->old_price ?? $product->old_price,
+                        'purchase_price' => $existing->options->purchase_price ?? $product->purchase_price,
+                        'product_discount' => $discount > 0 ? $discount : (float) ($existing->options->product_discount ?? 0),
+                        'product_size' => $sizeName,
+                        'product_color' => $colorName,
+                    ],
+                ]);
+            } else {
+                $added[] = Cart::instance('pos_shopping')->add([
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'qty' => $qty,
+                    'price' => $price,
+                    'options' => [
+                        'slug' => $product->slug,
+                        'image' => $product->image ? $product->image->image : '',
+                        'old_price' => $product->old_price,
+                        'purchase_price' => $product->purchase_price,
+                        'product_discount' => $discount,
+                        'product_size' => $sizeName,
+                        'product_color' => $colorName,
+                    ],
+                ]);
+            }
+        }
+
+        $totalProductDiscount = 0;
+        foreach (Cart::instance('pos_shopping')->content() as $cartRow) {
+            $totalProductDiscount += ((float) ($cartRow->options->product_discount ?? 0)) * (int) $cartRow->qty;
+        }
+        Session::put('product_discount', $totalProductDiscount);
+
+        $cartinfo = count($added) === 1 ? $added[0] : $added;
         return response()->json(compact('cartinfo'));
     }
 
@@ -1115,7 +1191,11 @@ class OrderController extends Controller
         $subtotal = Cart::instance('pos_shopping')->subtotal();
         $subtotal = str_replace(',','',$subtotal);
         $subtotal = str_replace('.00', '',$subtotal);
-        $discount = Session::get('pos_discount')+Session::get('product_discount');
+        $cartProductDiscount = 0;
+        foreach (Cart::instance('pos_shopping')->content() as $cartItem) {
+            $cartProductDiscount += ((float) ($cartItem->options->product_discount ?? 0)) * (int) $cartItem->qty;
+        }
+        $discount = (float) Session::get('pos_discount', 0) + $cartProductDiscount;
         $shippingfee  = ShippingCharge::find($request->area);
 
         $exits_customer = Customer::where('phone',$request->phone)->select('phone','id')->first();

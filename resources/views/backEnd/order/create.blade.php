@@ -7,8 +7,14 @@
  }
  .variant-btn { border-radius: 6px; cursor: pointer; transition: all .15s ease; }
  .variant-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(0,0,0,.12); }
- .variant-btn.active { border-color: #0056b3 !important; background: #e8f0fe !important; box-shadow: 0 0 0 2px rgba(0,86,179,.25); }
- .color-swatch { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #dee2e6; margin-right: 6px; vertical-align: middle; }
+ .variant-btn.active { border-color: #0056b3 !important; background: #e8f0fe !important; color: #004085 !important; box-shadow: 0 0 0 2px rgba(0,86,179,.25); }
+ .variant-btn .color-check-icon { display: none; font-weight: 700; }
+ .variant-btn.active .color-check-icon { display: inline-block; }
+ .color-swatch { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #dee2e6; margin-right: 6px; vertical-align: middle; }
+ .color-swatch-sm { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #ced4da; margin-right: 6px; vertical-align: middle; flex-shrink: 0; }
+ .per-color-qty-item { background: #fff; border: 1px solid #dee2e6; border-radius: 6px; padding: 6px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+ .per-color-qty-item .input-group { max-width: 105px; }
+ .per-color-qty-item .form-control { text-align: center; font-weight: 600; padding: 2px 4px; }
  .modal-product-img { max-height: 160px; object-fit: contain; border-radius: 8px; }
  .variant-section { background: #f8f9fa; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
  .variant-section h6 { font-size: 13px; font-weight: 600; color: #495057; margin-bottom: 8px; }
@@ -71,7 +77,7 @@
          </thead>
          <tbody id="cartTable">
           @php $product_discount = 0; @endphp @foreach($cartinfo as $key=>$value)
-          <tr>
+          <tr data-product-id="{{$value->id}}" data-color="{{$value->options->product_color}}" data-size="{{$value->options->product_size}}">
            <td><img height="35" src="{{asset($value->options->image)}}" style="border-radius:4px;object-fit:cover;width:45px;" /></td>
            <td class="fw-semibold">{{$value->name}}</td>
            <td>
@@ -91,7 +97,7 @@
             </div>
            </td>
            <td>৳{{$value->price}}</td>
-           <td><input type="number" class="form-control form-control-sm product_discount" style="width:70px;" value="{{$value->options->product_discount}}" placeholder="0" data-id="{{$value->rowId}}" /></td>
+           <td><input type="number" step="any" min="0" class="form-control form-control-sm product_discount" style="width:70px;" value="{{$value->options->product_discount}}" placeholder="0" data-id="{{$value->rowId}}" /></td>
            <td class="fw-semibold">৳{{($value->price - $value->options->product_discount)*$value->qty}}</td>
            <td><button type="button" class="btn btn-danger btn-sm cart_remove" data-id="{{$value->rowId}}"><i class="fa fa-times"></i></button></td>
           </tr>
@@ -192,12 +198,23 @@
      <div class="col-md-4 text-center">
       <img id="variantProductImage" src="" class="modal-product-img img-fluid mb-2" alt="" />
       <h6 id="variantProductName" class="fw-bold mb-1"></h6>
-      <p class="mb-0"><strong>Price:</strong> ৳<span id="variantBasePrice"></span></p>
+      <p class="mb-1"><strong>Price:</strong> ৳<span id="variantBasePrice"></span></p>
+      <div id="variantSelectionSummary" class="small text-muted"></div>
      </div>
      <div class="col-md-8">
       <!-- Color Selection -->
       <div id="variantColorSection" class="variant-section" style="display:none;">
-       <h6><i class="fe-droplet"></i> Select Color</h6>
+       <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="mb-0">
+         <i class="fe-droplet"></i> Select Color
+         <span class="badge bg-light text-dark border ms-1" style="font-size:11px;">Multiple</span>
+         <span id="selectedColorCount" class="badge bg-primary ms-1" style="display:none;font-size:11px;">0 selected</span>
+        </h6>
+        <div id="colorBulkActions" class="btn-group btn-group-sm" style="display:none;">
+         <button type="button" class="btn btn-outline-primary py-0 px-2" id="selectAllColorsBtn">Select All</button>
+         <button type="button" class="btn btn-outline-secondary py-0 px-2" id="clearColorsBtn">Clear</button>
+        </div>
+       </div>
        <div id="variantColors" class="d-flex flex-wrap gap-2"></div>
       </div>
       <!-- Size Selection -->
@@ -207,17 +224,46 @@
       </div>
       <!-- Quantity -->
       <div class="variant-section">
-       <h6><i class="fe-plus-circle"></i> Quantity</h6>
+       <h6><i class="fe-plus-circle"></i> Quantity <small class="text-muted fw-normal" id="variantQtyHint"></small></h6>
        <div class="input-group qty-input-group">
         <button class="btn btn-outline-secondary" type="button" id="variantQtyMinus">−</button>
         <input type="number" class="form-control" id="variantQty" value="1" min="1" max="999" />
         <button class="btn btn-outline-secondary" type="button" id="variantQtyPlus">+</button>
        </div>
+       <div id="variantPerColorQtyWrap" class="mt-2" style="display:none;">
+        <div class="small text-muted mb-1">Per-color quantity:</div>
+        <div id="variantPerColorQtyList" class="row g-2"></div>
+       </div>
       </div>
+      <!-- Discount -->
+      <div class="variant-section">
+       <h6><i class="fe-tag"></i> Discount <small class="text-muted fw-normal">(Applies automatically to all selected colors)</small></h6>
+       <div class="input-group input-group-sm" style="max-width: 340px;">
+        <input type="number" class="form-control fw-semibold" id="variantDiscount" value="0" min="0" step="any" placeholder="0" />
+        <select class="form-select" id="variantDiscountType" style="max-width: 175px;">
+         <option value="per_unit">৳ Per Item (Each)</option>
+         <option value="percent">% Percentage</option>
+         <option value="total">৳ Total (All Colors)</option>
+        </select>
+       </div>
+       <div id="variantDiscountHint" class="small text-muted mt-1"></div>
+      </div>
+      <!-- Validation Error -->
+      <div id="variantModalError" class="alert alert-danger py-2 px-3 small mb-2 d-none"></div>
       <!-- Price Preview -->
-      <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded">
-       <span class="fw-bold">Item Total:</span>
-       <span class="h5 mb-0 text-primary fw-bold">৳ <span id="variantTotalPrice">0</span></span>
+      <div class="p-3 bg-light rounded border">
+       <div class="d-flex justify-content-between align-items-center small text-muted mb-1">
+        <span>Subtotal (<span id="variantTotalQtyCount">0</span> pcs):</span>
+        <span>৳ <span id="variantSubtotalPrice">0.00</span></span>
+       </div>
+       <div id="variantDiscountRow" class="d-flex justify-content-between align-items-center small text-success mb-1" style="display:none !important;">
+        <span>Discount:</span>
+        <span>− ৳ <span id="variantDiscountTotal">0.00</span></span>
+       </div>
+       <div class="d-flex justify-content-between align-items-center pt-1 border-top">
+        <span class="fw-bold">Item Total:</span>
+        <span class="h5 mb-0 text-primary fw-bold">৳ <span id="variantTotalPrice">0.00</span></span>
+       </div>
       </div>
      </div>
     </div>
@@ -279,6 +325,24 @@ $(document).ready(function () {
 
  // ---- Product select → show variant modal or add directly ----
  let selectedProductData = null;
+ let selectedColorQtys = {};
+
+ function escapeHtml(str) {
+  return String(str == null ? '' : str)
+   .replace(/&/g, '&amp;')
+   .replace(/</g, '&lt;')
+   .replace(/>/g, '&gt;')
+   .replace(/"/g, '&quot;')
+   .replace(/'/g, '&#039;');
+ }
+
+ function showVariantError(msg) {
+  if (!msg) {
+   $('#variantModalError').addClass('d-none').text('');
+  } else {
+   $('#variantModalError').removeClass('d-none').text(msg);
+  }
+ }
 
  $('#cart_add').on('change', function() {
   var id = $(this).val();
@@ -292,6 +356,9 @@ $(document).ready(function () {
    dataType:"json",
    success: function(p) {
     selectedProductData = p;
+    selectedColorQtys = {};
+    showVariantError('');
+
     var hasColor = p.colors && p.colors.length > 0;
     var hasSize  = p.sizes && p.sizes.length > 0;
 
@@ -301,145 +368,468 @@ $(document).ready(function () {
      $('#variantModalTitle').text(p.name);
      $('#variantProductName').text(p.name);
      $('#variantProductImage').attr('src', p.image || '{{asset("backEnd/assets/images/default-product.png")}}');
-     $('#variantBasePrice').text(p.price);
+     $('#variantBasePrice').text((parseFloat(p.price) || 0).toFixed(2));
 
-     // Colors
+     // Colors (multi-select)
      if (hasColor) {
       $('#variantColorSection').show();
+      $('#colorBulkActions').toggle(p.colors.length > 1);
       var cHtml = '';
       $.each(p.colors, function(i, c) {
-       var swatch = c.code ? '<span class="color-swatch" style="background:'+c.code+';"></span>' : '';
-       cHtml += '<button type="button" class="btn btn-outline-dark btn-sm variant-btn color-btn" data-id="'+c.id+'" data-name="'+c.name+'" data-price="'+(c.price||'')+'" data-stock="'+(c.stock||'')+'">'
-             + swatch + c.name + (c.price ? ' <small class="text-muted">(৳'+c.price+')</small>' : '')
-             + '</button> ';
+       var cName = escapeHtml(c.name);
+       var cCode = escapeHtml(c.code);
+       var swatch = c.code ? '<span class="color-swatch" style="background:'+cCode+';"></span>' : '';
+       var priceTag = c.price ? ' <small class="text-muted">(৳'+parseFloat(c.price).toFixed(2)+')</small>' : '';
+       cHtml += '<button type="button" class="btn btn-outline-dark btn-sm variant-btn color-btn" data-id="'+c.id+'" data-name="'+cName+'" data-code="'+cCode+'" data-price="'+(c.price||'')+'" data-stock="'+(c.stock||'')+'">'
+             + swatch + cName + priceTag + '<i class="fe-check ms-1 color-check-icon"></i>'
+             + '</button>';
       });
       $('#variantColors').html(cHtml);
      } else {
       $('#variantColorSection').hide();
+      $('#colorBulkActions').hide();
+      $('#variantColors').empty();
      }
 
-     // Sizes
+     // Sizes (single-select)
      if (hasSize) {
       $('#variantSizeSection').show();
       var sHtml = '';
       $.each(p.sizes, function(i, s) {
-       sHtml += '<button type="button" class="btn btn-outline-dark btn-sm variant-btn size-btn" data-id="'+s.id+'" data-name="'+s.name+'" data-price="'+(s.price||'')+'" data-stock="'+(s.stock||'')+'">'
-             + s.name + (s.price ? ' <small class="text-muted">(৳'+s.price+')</small>' : '')
-             + '</button> ';
+       var sName = escapeHtml(s.name);
+       var priceTag = s.price ? ' <small class="text-muted">(৳'+parseFloat(s.price).toFixed(2)+')</small>' : '';
+       sHtml += '<button type="button" class="btn btn-outline-dark btn-sm variant-btn size-btn" data-id="'+s.id+'" data-name="'+sName+'" data-price="'+(s.price||'')+'" data-stock="'+(s.stock||'')+'">'
+             + sName + priceTag
+             + '</button>';
       });
       $('#variantSizes').html(sHtml);
      } else {
       $('#variantSizeSection').hide();
+      $('#variantSizes').empty();
      }
 
-     // Reset selections and qty
+     // Reset selections, qty and discount
      $('.variant-btn').removeClass('active');
      $('#variantQty').val(1);
+     $('#variantDiscount').val(0);
+     $('#variantDiscountType').val('per_unit');
+
+     // Auto-select when only a single option exists
+     if (hasSize && p.sizes.length === 1) {
+      $('.size-btn').first().addClass('active');
+     }
+     if (hasColor && p.colors.length === 1) {
+      var $onlyColor = $('.color-btn').first();
+      $onlyColor.addClass('active');
+      selectedColorQtys[String($onlyColor.data('name'))] = 1;
+     }
+
+     renderPerColorQtyList();
      updateVariantTotal();
 
      $('#variantModal').modal('show');
     } else {
      // No variants → add directly
-     addToCart(id, '', '');
+     addItemsToCart(id, [{ product_color: '', product_size: '', qty: 1, product_discount: 0 }], false);
     }
    },
    complete: function() { $btn.prop('disabled', false); }
   });
  });
 
+ function getActiveColors() {
+  var list = [];
+  $('.color-btn.active').each(function() {
+   list.push({
+    name: String($(this).data('name') || ''),
+    code: String($(this).data('code') || ''),
+    price: parseFloat($(this).data('price')) || 0
+   });
+  });
+  return list;
+ }
+
+ function renderPerColorQtyList() {
+  var colors = getActiveColors();
+  var count = colors.length;
+
+  if (count > 0) {
+   $('#selectedColorCount').text(count + ' selected').show();
+  } else {
+   $('#selectedColorCount').hide();
+  }
+
+  if (count > 1) {
+   $('#variantQtyHint').text('(applies to all ' + count + ' selected colors)');
+   var html = '';
+   $.each(colors, function(i, c) {
+    var q = selectedColorQtys[c.name] || (parseInt($('#variantQty').val()) || 1);
+    selectedColorQtys[c.name] = q;
+    var swatch = c.code ? '<span class="color-swatch-sm" style="background:' + escapeHtml(c.code) + ';"></span>' : '';
+    html += '<div class="col-sm-6">'
+         +  ' <div class="per-color-qty-item" data-color="' + escapeHtml(c.name) + '">'
+         +  '  <div class="d-flex align-items-center text-truncate small fw-semibold">' + swatch + '<span class="text-truncate">' + escapeHtml(c.name) + '</span></div>'
+         +  '  <div class="input-group input-group-sm">'
+         +  '   <button type="button" class="btn btn-outline-secondary color-qty-minus">−</button>'
+         +  '   <input type="number" class="form-control color-qty-input" value="' + q + '" min="1" max="999" />'
+         +  '   <button type="button" class="btn btn-outline-secondary color-qty-plus">+</button>'
+         +  '  </div>'
+         +  ' </div>'
+         +  '</div>';
+   });
+   $('#variantPerColorQtyList').html(html);
+   $('#variantPerColorQtyWrap').show();
+  } else {
+   $('#variantQtyHint').text('');
+   $('#variantPerColorQtyList').empty();
+   $('#variantPerColorQtyWrap').hide();
+  }
+ }
+
  // ---- Variant selection toggle ----
  $(document).on('click', '.color-btn', function() {
-  $('.color-btn').removeClass('active');
-  $(this).addClass('active');
-  updateVariantTotal();
- });
- $(document).on('click', '.size-btn', function() {
-  $('.size-btn').removeClass('active');
-  $(this).addClass('active');
+  showVariantError('');
+  $(this).toggleClass('active');
+  var cName = String($(this).data('name') || '');
+  if ($(this).hasClass('active')) {
+   if (!selectedColorQtys[cName]) {
+    selectedColorQtys[cName] = parseInt($('#variantQty').val()) || 1;
+   }
+  } else {
+   delete selectedColorQtys[cName];
+  }
+  renderPerColorQtyList();
   updateVariantTotal();
  });
 
- // ---- Quantity controls ----
+ $('#selectAllColorsBtn').on('click', function() {
+  showVariantError('');
+  var defaultQty = parseInt($('#variantQty').val()) || 1;
+  $('.color-btn').each(function() {
+   $(this).addClass('active');
+   var cName = String($(this).data('name') || '');
+   if (!selectedColorQtys[cName]) {
+    selectedColorQtys[cName] = defaultQty;
+   }
+  });
+  renderPerColorQtyList();
+  updateVariantTotal();
+ });
+
+ $('#clearColorsBtn').on('click', function() {
+  showVariantError('');
+  $('.color-btn').removeClass('active');
+  selectedColorQtys = {};
+  renderPerColorQtyList();
+  updateVariantTotal();
+ });
+
+ $(document).on('click', '.size-btn', function() {
+  showVariantError('');
+  var wasActive = $(this).hasClass('active');
+  $('.size-btn').removeClass('active');
+  if (!wasActive || $('.size-btn').length === 1) {
+   $(this).addClass('active');
+  }
+  updateVariantTotal();
+ });
+
+ // ---- Main Quantity controls ----
+ function applyMainQtyToAll(newQty) {
+  newQty = Math.min(999, Math.max(1, parseInt(newQty) || 1));
+  $('#variantQty').val(newQty);
+  $.each(getActiveColors(), function(i, c) {
+   selectedColorQtys[c.name] = newQty;
+  });
+  renderPerColorQtyList();
+  updateVariantTotal();
+ }
+
  $('#variantQtyMinus').click(function() {
   var q = parseInt($('#variantQty').val()) || 1;
-  if (q > 1) { $('#variantQty').val(q - 1); updateVariantTotal(); }
+  if (q > 1) applyMainQtyToAll(q - 1);
  });
  $('#variantQtyPlus').click(function() {
   var q = parseInt($('#variantQty').val()) || 1;
-  if (q < 999) { $('#variantQty').val(q + 1); updateVariantTotal(); }
+  if (q < 999) applyMainQtyToAll(q + 1);
  });
  $('#variantQty').on('input', function() {
-  var v = parseInt($(this).val()) || 1;
-  if (v < 1) v = 1; if (v > 999) v = 999;
-  $(this).val(v);
+  applyMainQtyToAll($(this).val());
+ });
+
+ // ---- Per-color Quantity controls ----
+ $(document).on('click', '.color-qty-minus', function() {
+  var $wrap = $(this).closest('.per-color-qty-item');
+  var cName = String($wrap.attr('data-color') || '');
+  var $inp = $wrap.find('.color-qty-input');
+  var q = Math.max(1, (parseInt($inp.val()) || 1) - 1);
+  $inp.val(q);
+  selectedColorQtys[cName] = q;
+  updateVariantTotal();
+ });
+ $(document).on('click', '.color-qty-plus', function() {
+  var $wrap = $(this).closest('.per-color-qty-item');
+  var cName = String($wrap.attr('data-color') || '');
+  var $inp = $wrap.find('.color-qty-input');
+  var q = Math.min(999, (parseInt($inp.val()) || 1) + 1);
+  $inp.val(q);
+  selectedColorQtys[cName] = q;
+  updateVariantTotal();
+ });
+ $(document).on('input', '.color-qty-input', function() {
+  var $wrap = $(this).closest('.per-color-qty-item');
+  var cName = String($wrap.attr('data-color') || '');
+  var q = Math.min(999, Math.max(1, parseInt($(this).val()) || 1));
+  $(this).val(q);
+  selectedColorQtys[cName] = q;
   updateVariantTotal();
  });
 
- function updateVariantTotal() {
-  if (!selectedProductData) return;
-  var base = parseFloat(selectedProductData.price) || 0;
-  var colorExtra = parseFloat($('.color-btn.active').data('price')) || 0;
-  var sizeExtra  = parseFloat($('.size-btn.active').data('price')) || 0;
-
-  var unitPrice = base;
-  if (sizeExtra > 0) {
-   unitPrice = sizeExtra;
-  } else if (colorExtra > 0) {
-   unitPrice = colorExtra;
-  }
-  if (unitPrice <= 0) unitPrice = base;
-
-  var qty = parseInt($('#variantQty').val()) || 1;
-  var total = unitPrice * qty;
-
-  $('#variantTotalPrice').text(total.toFixed(2));
-  $('#variantBasePrice').text(unitPrice.toFixed(2));
- }
-
- // ---- Add variant to cart ----
- $('#variantAddToCartBtn').click(function() {
-  var productId = $('#variantProductId').val();
-  var colorName = $('.color-btn.active').data('name') || '';
-  var sizeName  = $('.size-btn.active').data('name') || '';
-  var qty       = parseInt($('#variantQty').val()) || 1;
-  addToCart(productId, colorName, sizeName, qty);
-  $('#variantModal').modal('hide');
+ // ---- Discount controls ----
+ $('#variantDiscount, #variantDiscountType').on('input change', function() {
+  updateVariantTotal();
  });
 
- function addToCart(productId, color, size, qty) {
-  qty = qty || 1;
-  // Check for duplicate variant in cart
-  var duplicate = false;
-  var currentVariant = (color || '—') + (color && size ? ' / ' : '') + (size || '—');
-  $('#cartTable tr').each(function() {
-   var existingVariant = $(this).find('td:eq(2)').text().trim();
-   if (!color && !size) {
-    // Non-variant: just check if product already exists
-    if ($(this).find('td:eq(1)').text().trim()) duplicate = true;
-   } else if (existingVariant === currentVariant) {
-    duplicate = true;
-   }
+ function computeVariantBreakdown() {
+  if (!selectedProductData) return { items: [], totalQty: 0, gross: 0, discountTotal: 0, netTotal: 0 };
+
+  var base = parseFloat(selectedProductData.price) || 0;
+  var hasColor = selectedProductData.colors && selectedProductData.colors.length > 0;
+  var activeColors = getActiveColors();
+  var sizeName = String($('.size-btn.active').data('name') || '');
+  var sizeExtra = parseFloat($('.size-btn.active').data('price')) || 0;
+  var mainQty = Math.min(999, Math.max(1, parseInt($('#variantQty').val()) || 1));
+
+  var rawItems = [];
+  if (hasColor) {
+   $.each(activeColors, function(i, c) {
+    var unitPrice = base;
+    if (sizeExtra > 0) {
+     unitPrice = sizeExtra;
+    } else if (c.price > 0) {
+     unitPrice = c.price;
+    }
+    var q = activeColors.length > 1 ? (selectedColorQtys[c.name] || mainQty) : mainQty;
+    rawItems.push({
+     product_color: c.name,
+     product_size: sizeName,
+     qty: q,
+     unitPrice: unitPrice,
+     product_discount: 0
+    });
+   });
+  } else {
+   var unitPrice = sizeExtra > 0 ? sizeExtra : base;
+   rawItems.push({
+    product_color: '',
+    product_size: sizeName,
+    qty: mainQty,
+    unitPrice: unitPrice,
+    product_discount: 0
+   });
+  }
+
+  var totalQty = 0;
+  var gross = 0;
+  $.each(rawItems, function(i, it) {
+   totalQty += it.qty;
+   gross += it.unitPrice * it.qty;
   });
-  if (duplicate) {
-   alert('This product ' + (color||size ? 'with same color/size ' : '') + 'is already in the cart.');
-   resetProductSelect();
+
+  var discVal = Math.max(0, parseFloat($('#variantDiscount').val()) || 0);
+  var discType = $('#variantDiscountType').val() || 'per_unit';
+  var discountTotal = 0;
+
+  if (rawItems.length > 0 && gross > 0 && discVal > 0) {
+   if (discType === 'per_unit') {
+    $.each(rawItems, function(i, it) {
+     var uDisc = Math.min(it.unitPrice, discVal);
+     uDisc = Math.round(uDisc * 100) / 100;
+     it.product_discount = uDisc;
+     discountTotal += uDisc * it.qty;
+    });
+   } else if (discType === 'percent') {
+    var pct = Math.min(100, discVal);
+    $.each(rawItems, function(i, it) {
+     var uDisc = Math.round((it.unitPrice * pct / 100) * 100) / 100;
+     uDisc = Math.min(it.unitPrice, uDisc);
+     it.product_discount = uDisc;
+     discountTotal += uDisc * it.qty;
+    });
+   } else if (discType === 'total') {
+    var cappedTotal = Math.min(gross, discVal);
+    $.each(rawItems, function(i, it) {
+     var lineShare = ((it.unitPrice * it.qty) / gross) * cappedTotal;
+     var uDisc = Math.round((lineShare / it.qty) * 100) / 100;
+     uDisc = Math.min(it.unitPrice, uDisc);
+     it.product_discount = uDisc;
+     discountTotal += uDisc * it.qty;
+    });
+   }
+  }
+
+  discountTotal = Math.round(discountTotal * 100) / 100;
+  var netTotal = Math.max(0, Math.round((gross - discountTotal) * 100) / 100);
+
+  return {
+   items: rawItems,
+   totalQty: totalQty,
+   gross: Math.round(gross * 100) / 100,
+   discountTotal: discountTotal,
+   netTotal: netTotal,
+   discVal: discVal,
+   discType: discType
+  };
+ }
+
+ function updateVariantTotal() {
+  if (!selectedProductData) return;
+  var b = computeVariantBreakdown();
+  var base = parseFloat(selectedProductData.price) || 0;
+  var sizeExtra = parseFloat($('.size-btn.active').data('price')) || 0;
+
+  if (b.items.length === 1) {
+   $('#variantBasePrice').text(b.items[0].unitPrice.toFixed(2));
+  } else if (b.items.length > 1) {
+   var prices = $.map(b.items, function(it) { return it.unitPrice; });
+   var minP = Math.min.apply(null, prices);
+   var maxP = Math.max.apply(null, prices);
+   $('#variantBasePrice').text(minP === maxP ? minP.toFixed(2) : minP.toFixed(2) + ' – ৳' + maxP.toFixed(2));
+  } else {
+   $('#variantBasePrice').text((sizeExtra > 0 ? sizeExtra : base).toFixed(2));
+  }
+
+  var hasColor = selectedProductData.colors && selectedProductData.colors.length > 0;
+  if (hasColor) {
+   $('#variantSelectionSummary').text(b.items.length + ' color(s) · ' + b.totalQty + ' pc(s)');
+  } else {
+   $('#variantSelectionSummary').text(b.totalQty + ' pc(s)');
+  }
+
+  $('#variantTotalQtyCount').text(b.totalQty);
+  $('#variantSubtotalPrice').text(b.gross.toFixed(2));
+  $('#variantDiscountTotal').text(b.discountTotal.toFixed(2));
+  $('#variantTotalPrice').text(b.netTotal.toFixed(2));
+
+  if (b.discountTotal > 0) {
+   $('#variantDiscountRow').attr('style', 'display:flex !important;');
+  } else {
+   $('#variantDiscountRow').attr('style', 'display:none !important;');
+  }
+
+  // Helpful live discount breakdown note
+  if (b.discVal > 0 && b.totalQty > 0) {
+   if (b.discType === 'per_unit') {
+    var eachDisc = b.items.length ? b.items[0].product_discount : 0;
+    $('#variantDiscountHint').text('৳' + eachDisc.toFixed(2) + ' off per item × ' + b.totalQty + ' pc(s) = ৳' + b.discountTotal.toFixed(2) + ' total discount');
+   } else if (b.discType === 'percent') {
+    var pct = Math.min(100, b.discVal);
+    $('#variantDiscountHint').text(pct + '% off each selected color = ৳' + b.discountTotal.toFixed(2) + ' total discount');
+   } else if (b.discType === 'total') {
+    var avgPerPc = b.totalQty > 0 ? (b.discountTotal / b.totalQty) : 0;
+    $('#variantDiscountHint').text('৳' + b.discountTotal.toFixed(2) + ' total off (≈ ৳' + avgPerPc.toFixed(2) + ' / pc across ' + b.totalQty + ' pc(s))');
+   }
+  } else {
+   $('#variantDiscountHint').text('');
+  }
+ }
+
+ // ---- Add selected variants to cart ----
+ $('#variantAddToCartBtn').click(function() {
+  if (!selectedProductData) return;
+  var productId = $('#variantProductId').val();
+  var hasColor = selectedProductData.colors && selectedProductData.colors.length > 0;
+  var b = computeVariantBreakdown();
+
+  if (hasColor && b.items.length === 0) {
+   showVariantError('Please select at least one color.');
    return;
   }
+
+  // Check for duplicates accurately by product_id + color + size
+  var duplicates = [];
+  $.each(b.items, function(i, item) {
+   $('#cartTable tr').each(function() {
+    var rowPid = String($(this).attr('data-product-id') || '');
+    var rowColor = String($(this).attr('data-color') || '');
+    var rowSize = String($(this).attr('data-size') || '');
+    if (rowPid === String(productId) && rowColor === String(item.product_color || '') && rowSize === String(item.product_size || '')) {
+     duplicates.push(item.product_color || item.product_size || 'This product');
+     return false;
+    }
+   });
+  });
+
+  if (duplicates.length > 0) {
+   showVariantError('Already in cart: ' + duplicates.join(', ') + '. Please deselect or remove from cart first.');
+   return;
+  }
+
+  var payload = $.map(b.items, function(it) {
+   return {
+    product_color: it.product_color,
+    product_size: it.product_size,
+    qty: it.qty,
+    product_discount: it.product_discount
+   };
+  });
+
+  addItemsToCart(productId, payload, true);
+ });
+
+ function addItemsToCart(productId, items, fromModal) {
+  if (!fromModal) {
+   var first = items[0] || {};
+   var duplicate = false;
+   $('#cartTable tr').each(function() {
+    var rowPid = String($(this).attr('data-product-id') || '');
+    var rowColor = String($(this).attr('data-color') || '');
+    var rowSize = String($(this).attr('data-size') || '');
+    if (rowPid === String(productId) && rowColor === String(first.product_color || '') && rowSize === String(first.product_size || '')) {
+     duplicate = true;
+     return false;
+    }
+   });
+   if (duplicate) {
+    alert('This product is already in the cart.');
+    resetProductSelect();
+    return;
+   }
+  }
+
+  var $addBtn = $('#variantAddToCartBtn');
+  if (fromModal) $addBtn.prop('disabled', true);
+
   $.ajax({
-   cache: false, type:"GET",
-   data: { id: productId, product_color: color, product_size: size, qty: qty },
+   cache: false,
+   type: "POST",
+   data: {
+    _token: "{{ csrf_token() }}",
+    id: productId,
+    items: items
+   },
    url: "{{route('admin.order.cart_add')}}",
-   dataType:"json",
+   dataType: "json",
    success: function() {
+    if (fromModal) $('#variantModal').modal('hide');
     refreshCart();
     resetProductSelect();
    },
-   error: function() {
-    refreshCart();
-    resetProductSelect();
+   error: function(xhr) {
+    if (fromModal) {
+     var errMsg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to add items to order. Please try again.';
+     showVariantError(errMsg);
+    } else {
+     refreshCart();
+     resetProductSelect();
+    }
+   },
+   complete: function() {
+    if (fromModal) $addBtn.prop('disabled', false);
    }
   });
  }
+
  function resetProductSelect() {
   $('#cart_add').val('').trigger('change');
  }

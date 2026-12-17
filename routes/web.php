@@ -425,7 +425,7 @@ Route::group(['namespace'=>'Admin','middleware' => ['auth','lock','check_refer']
     // Pos route
     Route::get('order/create', [OrderController::class,'order_create'])->name('admin.order.create');
     Route::post('order/store', [OrderController::class,'order_store'])->name('admin.order.store');
-    Route::get('order/cart-add', [OrderController::class,'cart_add'])->name('admin.order.cart_add');
+    Route::match(['get', 'post'], 'order/cart-add', [OrderController::class,'cart_add'])->name('admin.order.cart_add');
     Route::get('order/product-variants', [OrderController::class,'getProductVariants'])->name('admin.order.product_variants');
     Route::get('order/cart-content', [OrderController::class,'cart_content'])->name('admin.order.cart_content');
     Route::get('order/cart-increment', [OrderController::class,'cart_increment'])->name('admin.order.cart_increment');
